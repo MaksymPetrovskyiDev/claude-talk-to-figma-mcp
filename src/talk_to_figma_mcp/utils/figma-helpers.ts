@@ -90,6 +90,20 @@ export function filterFigmaNode(node: any) {
     filtered.localPosition = node.localPosition;
   }
 
+  // Include visibility/layout fields only when non-default
+  if (node.visible === false) {
+    filtered.visible = false;
+  }
+  if (node.opacity !== undefined && node.opacity < 1) {
+    filtered.opacity = node.opacity;
+  }
+  if (node.layoutMode && node.layoutMode !== "NONE") {
+    filtered.layoutMode = node.layoutMode;
+  }
+  if (node.clipsContent === true) {
+    filtered.clipsContent = true;
+  }
+
   if (node.characters) {
     filtered.characters = node.characters;
   }
@@ -113,6 +127,98 @@ export function filterFigmaNode(node: any) {
   }
 
   return filtered;
+}
+
+export function summarizeFigmaNode(node: any, currentDepth: number = 0, maxDepth: number = Infinity): string {
+  if (node.type === "VECTOR") {
+    return "";
+  }
+
+  const indent = "  ".repeat(currentDepth);
+  const props: string[] = [];
+
+  // Dimensions
+  if (node.absoluteBoundingBox) {
+    const bb = node.absoluteBoundingBox;
+    props.push(`${Math.round(bb.width)}×${Math.round(bb.height)}`);
+  }
+
+  // Hidden
+  if (node.visible === false || node.opacity === 0) {
+    props.push("HIDDEN");
+  }
+
+  // Primary fill
+  if (node.fills && Array.isArray(node.fills)) {
+    const fill = node.fills.find((f: any) => f.visible !== false);
+    if (fill) {
+      if (fill.type === "IMAGE") {
+        props.push("IMAGE");
+      } else if (fill.type && fill.type.startsWith("GRADIENT")) {
+        props.push("gradient");
+      } else if (fill.color) {
+        props.push(`bg:${rgbaToHex(fill.color)}`);
+      }
+    }
+  }
+
+  // Primary stroke
+  if (node.strokes && Array.isArray(node.strokes)) {
+    const stroke = node.strokes.find((s: any) => s.visible !== false && s.color);
+    if (stroke) {
+      props.push(`stroke:${rgbaToHex(stroke.color)}`);
+    }
+  }
+
+  // Corner radius
+  if (node.cornerRadius !== undefined) {
+    props.push(`r:${node.cornerRadius}`);
+  }
+
+  // Text info
+  if (node.type === "TEXT") {
+    const textParts: string[] = [];
+    if (node.characters) {
+      let text = node.characters.replace(/\n/g, " ");
+      if (text.length > 30) {
+        text = text.substring(0, 30) + "...";
+      }
+      textParts.push(`"${text}"`);
+    }
+    if (node.style) {
+      textParts.push(`${node.style.fontFamily}-${node.style.fontSize}`);
+    }
+    if (node.fills && Array.isArray(node.fills)) {
+      const textFill = node.fills.find((f: any) => f.visible !== false && f.color);
+      if (textFill) {
+        textParts.push(rgbaToHex(textFill.color));
+      }
+    }
+    if (textParts.length > 0) {
+      props.push(textParts.join(" "));
+    }
+  }
+
+  // Auto-layout
+  if (node.layoutMode && node.layoutMode !== "NONE") {
+    props.push(`auto:${node.layoutMode === "HORIZONTAL" ? "H" : "V"}`);
+  }
+
+  const propsStr = props.filter(Boolean).join(" ");
+  let result = `${indent}"${node.name}" (${node.id}) ${node.type} ${propsStr}\n`;
+
+  // Children
+  if (node.children && Array.isArray(node.children)) {
+    if (currentDepth < maxDepth) {
+      for (const child of node.children) {
+        result += summarizeFigmaNode(child, currentDepth + 1, maxDepth);
+      }
+    } else if (node.children.length > 0) {
+      result += `${indent}  ...${node.children.length} children\n`;
+    }
+  }
+
+  return result;
 }
 
 /**

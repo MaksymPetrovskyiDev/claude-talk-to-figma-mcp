@@ -14,19 +14,32 @@ export function registerImageTools(server: McpServer): void {
   // Set Image Fill Tool
   server.tool(
     "set_image_fill",
-    "Apply image to node from URL or base64 data",
+    "Apply image to node from URL, base64 data, or local file path. Use sourceType 'file' to load directly from disk (avoids base64 size limits).",
     {
       nodeId: z.string().describe("The ID of the node to apply image to"),
-      imageSource: z.string().describe("Image URL or base64 data string"),
-      sourceType: z.enum(["url", "base64"]).describe("Source type: 'url' for image URL, 'base64' for base64 encoded data"),
+      imageSource: z.string().describe("Image URL, base64 data string, or absolute file path"),
+      sourceType: z.enum(["url", "base64", "file"]).describe("Source type: 'url' for image URL, 'base64' for base64 encoded data, 'file' for local file path (PNG/JPEG/GIF)"),
       scaleMode: z.enum(["FILL", "FIT", "CROP", "TILE"]).optional().describe("Image scaling mode (default: FILL)"),
     },
     async ({ nodeId, imageSource, sourceType, scaleMode }) => {
       try {
+        let finalSource = imageSource;
+        let finalSourceType: string = sourceType;
+
+        // For file sourceType, read from disk and convert to base64
+        if (sourceType === "file") {
+          if (!fs.existsSync(imageSource)) {
+            throw new Error(`File not found: ${imageSource}`);
+          }
+          const fileBuffer = fs.readFileSync(imageSource);
+          finalSource = fileBuffer.toString("base64");
+          finalSourceType = "base64";
+        }
+
         const result = await sendCommandToFigma("set_image_fill", {
           nodeId,
-          imageSource,
-          sourceType,
+          imageSource: finalSource,
+          sourceType: finalSourceType,
           scaleMode: scaleMode || "FILL",
         }, 60000); // 60 second timeout for image upload
 

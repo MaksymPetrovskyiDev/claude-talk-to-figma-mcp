@@ -301,13 +301,11 @@ async function getDocumentInfo() {
       name: page.name,
       childCount: page.children.length,
     },
-    pages: [
-      {
-        id: page.id,
-        name: page.name,
-        childCount: page.children.length,
-      },
-    ],
+    pages: figma.root.children.map(p => {
+      let childCount = -1;
+      try { childCount = p.children.length; } catch (e) { /* page not loaded */ }
+      return { id: p.id, name: p.name, childCount };
+    }),
   };
 }
 
@@ -4047,12 +4045,16 @@ async function renamePage(params) {
 // Get all pages in the document
 async function getPages() {
   return {
-    pages: figma.root.children.map(page => ({
-      id: page.id,
-      name: page.name,
-      childCount: page.children.length,
-      isCurrent: page.id === figma.currentPage.id
-    })),
+    pages: figma.root.children.map(page => {
+      let childCount = -1;
+      try { childCount = page.children.length; } catch (e) { /* page not loaded */ }
+      return {
+        id: page.id,
+        name: page.name,
+        childCount,
+        isCurrent: page.id === figma.currentPage.id
+      };
+    }),
     currentPageId: figma.currentPage.id
   };
 }
