@@ -391,8 +391,9 @@ export function registerDocumentTools(server: McpServer): void {
         .optional()
         .describe("Export format"),
       scale: z.number().positive().optional().describe("Export scale"),
+      savePath: z.string().optional().describe("If provided, save the exported PNG to this absolute path and return the path as text instead of inline image data"),
     },
-    async ({ nodeId, format, scale }) => {
+    async ({ nodeId, format, scale, savePath }) => {
       try {
         const result = await sendCommandToFigma("export_node_as_image", {
           nodeId,
@@ -400,6 +401,15 @@ export function registerDocumentTools(server: McpServer): void {
           scale: scale || 1,
         }, 120000); // 120 second timeout for image export
         const typedResult = result as { imageData: string; mimeType: string };
+
+        if (savePath) {
+          const fs = await import("fs");
+          const buffer = Buffer.from(typedResult.imageData, "base64");
+          fs.writeFileSync(savePath, buffer);
+          return {
+            content: [{ type: "text" as const, text: savePath }],
+          };
+        }
 
         return {
           content: [
