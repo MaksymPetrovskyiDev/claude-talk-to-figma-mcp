@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { sendCommandToFigma, joinChannel } from "../utils/websocket.js";
-import { filterFigmaNode } from "../utils/figma-helpers.js";
+import { filterFigmaNode, summarizeFigmaNode } from "../utils/figma-helpers.js";
 
 /**
  * Register document-related tools to the MCP server
@@ -72,16 +72,16 @@ export function registerDocumentTools(server: McpServer): void {
     "Get detailed information about a specific node in Figma",
     {
       nodeId: z.string().describe("The ID of the node to get information about"),
+      shallow: z.boolean().optional().describe("If true, return only this node without children (saves tokens for property checks)"),
     },
-    async ({ nodeId }) => {
+    async ({ nodeId, shallow }) => {
       try {
         const result = await sendCommandToFigma("get_node_info", { nodeId });
         const filtered = filterFigmaNode(result);
-        const coordinateNote = filtered.absoluteBoundingBox && filtered.localPosition
-          ? "absoluteBoundingBox contains global coordinates (relative to canvas). localPosition contains local coordinates (relative to parent, use these for move_node)."
-          : undefined;
-
-        const payload = coordinateNote ? { ...filtered, _note: coordinateNote } : filtered;
+        if (shallow && filtered) {
+          delete filtered.children;
+        }
+        const payload = filtered;
 
         return {
           content: [
@@ -97,6 +97,39 @@ export function registerDocumentTools(server: McpServer): void {
             {
               type: "text",
               text: `Error getting node info: ${error instanceof Error ? error.message : String(error)}`,
+            },
+          ],
+        };
+      }
+    }
+  );
+
+  // Node Summary Tool
+  server.tool(
+    "get_node_summary",
+    "Get a compact text summary of a node tree with structure and key properties. Much smaller than get_node_info — use for structure exploration.",
+    {
+      nodeId: z.string().describe("The ID of the node to summarize"),
+      depth: z.number().optional().describe("Max tree depth to show children (default: all levels)"),
+    },
+    async ({ nodeId, depth }) => {
+      try {
+        const result = await sendCommandToFigma("get_node_info", { nodeId });
+        const summary = summarizeFigmaNode(result, 0, depth ?? Infinity);
+        return {
+          content: [
+            {
+              type: "text",
+              text: summary
+            }
+          ]
+        };
+      } catch (error) {
+        return {
+          content: [
+            {
+              type: "text",
+              text: `Error getting node summary: ${error instanceof Error ? error.message : String(error)}`,
             },
           ],
         };
@@ -358,8 +391,9 @@ export function registerDocumentTools(server: McpServer): void {
         .optional()
         .describe("Export format"),
       scale: z.number().positive().optional().describe("Export scale"),
+      savePath: z.string().optional().describe("If provided, save the exported PNG to this absolute path and return the path as text instead of inline image data"),
     },
-    async ({ nodeId, format, scale }) => {
+    async ({ nodeId, format, scale, savePath }) => {
       try {
         const result = await sendCommandToFigma("export_node_as_image", {
           nodeId,
@@ -367,6 +401,15 @@ export function registerDocumentTools(server: McpServer): void {
           scale: scale || 1,
         }, 120000); // 120 second timeout for image export
         const typedResult = result as { imageData: string; mimeType: string };
+
+        if (savePath) {
+          const fs = await import("fs");
+          const buffer = Buffer.from(typedResult.imageData, "base64");
+          fs.writeFileSync(savePath, buffer);
+          return {
+            content: [{ type: "text" as const, text: savePath }],
+          };
+        }
 
         return {
           content: [
